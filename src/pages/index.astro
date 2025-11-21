@@ -1,11 +1,127 @@
 ---
-import Welcome from '../components/Welcome.astro';
-import Layout from '../layouts/Layout.astro';
-
-// Welcome to Astro! Wondering what to do next? Check out the Astro documentation at https://docs.astro.build
-// Don't want to use any of this? Delete everything in this file, the `assets`, `components`, and `layouts` directories, and start fresh.
+const title = "Página de prueba";
+const fallbackImage = "https://via.placeholder.com/600x400?text=Sin+imagen";
 ---
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <style>
+      body { font-family: system-ui, Arial, sans-serif; padding: 2rem; }
+      img { max-width: 100%; height: auto; display: block; margin-top: 1rem; }
+      .hidden { display: none; }
+      button { padding: 0.5rem 1rem; font-size: 1rem; cursor: pointer; }
+      .error { color: #b00020; margin-top: .5rem; }
+    </style>
+  </head>
+  <body>
+    <h1>{title}</h1>
+    <p>Si ves esto, la ruta y el servidor funcionan correctamente.</p>
 
-<Layout>
-	<Welcome />
-</Layout>
+    <div>
+      <button id="cat-image-button" aria-live="polite">Obtener imagen de gato</button>
+      <!-- Inyectar fallback como atributo data para evitar problemas de evaluación -->
+      <div id="cat-wrap" data-fallback={fallbackImage}>
+        <img id="cat-image" class="hidden" alt="Imagen de gato" />
+        <p id="cat-error" class="error hidden" role="status" aria-hidden="true"></p>
+      </div>
+    </div>
+
+    <script type="module">
+      // Leer fallback desde el atributo data del DOM (evita inyección fallida)
+      const wrap = document.getElementById("cat-wrap");
+      const FALLBACK = wrap ? wrap.dataset.fallback : "";
+
+      const btn = document.getElementById("cat-image-button");
+      const img = document.getElementById("cat-image");
+      const errEl = document.getElementById("cat-error");
+
+      function showError(message) {
+        if (!errEl) return;
+        errEl.textContent = message;
+        errEl.classList.remove("hidden");
+        errEl.setAttribute("aria-hidden", "false");
+      }
+
+      function clearError() {
+        if (!errEl) return;
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+        errEl.setAttribute("aria-hidden", "true");
+      }
+
+      if (btn && img) {
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          btn.textContent = "Cargando...";
+          clearError();
+          img.classList.add("hidden");
+
+          try {
+            const res = await fetch("https://api.thecatapi.com/v1/images/search?size=full", {
+              method: "GET",
+              headers: { Accept: "application/json" }
+            });
+
+            if (!res.ok) {
+              const body = await res.text().catch(() => "<no body>");
+              console.error("Cat API error:", res.status, body.slice(0,200));
+              showError("Error del servidor al obtener la imagen. Ver consola.");
+              return;
+            }
+
+            const ct = res.headers.get("content-type") ?? "";
+            if (!ct.includes("application/json")) {
+              const body = await res.text().catch(() => "<no body>");
+              console.error("Cat API no devolvió JSON:", body.slice(0,500));
+              showError("La API devolvió contenido inesperado. Ver consola.");
+              return;
+            }
+
+            const data = await res.json();
+            const url = data?.[0]?.url ?? "";
+            if (!url) {
+              console.error("Respuesta sin url:", data);
+              showError("Respuesta sin URL. Ver consola.");
+              return;
+            }
+
+            let fallbackApplied = false;
+            img.onerror = () => {
+              console.error("Error cargando la imagen desde URL:", img.src);
+              if (!fallbackApplied && FALLBACK) {
+                fallbackApplied = true;
+                img.src = FALLBACK;
+                img.alt = "Fallback";
+                showError("No se pudo cargar la imagen original; mostrando fallback.");
+                return;
+              }
+              showError("No se pudo cargar la imagen.");
+            };
+
+            img.onload = () => {
+              img.classList.remove("hidden");
+              clearError();
+            };
+
+            img.src = url;
+            img.alt = "Foto de gato";
+          } catch (e) {
+            console.error("Error al obtener imagen de gato:", e);
+            showError("Error al obtener la imagen. Ver consola.");
+            if (FALLBACK) {
+              img.src = FALLBACK;
+              img.classList.remove("hidden");
+            }
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "Obtener imagen de gato";
+          }
+        });
+      } else {
+        console.error("Elementos del DOM no encontrados.");
+      }
+    </script>
+  </body>
+</html>
